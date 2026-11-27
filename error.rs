@@ -211,6 +211,21 @@ impl CoreError {
   pub fn to_v8_error(&self, scope: &mut v8::PinScope) -> v8::Global<v8::Value> {
     self.as_kind().to_v8_error(scope)
   }
+
+  /// Bento patch (PATCHES.md): builds a loader's permission denial through the
+  /// registered JavaScript error builder, so a failed dynamic import rejects
+  /// with the embedder's error for it. Every other error keeps the native
+  /// `TypeError` of `to_v8_error`.
+  pub(crate) fn to_v8_module_error(
+    &self,
+    scope: &mut v8::PinScope,
+  ) -> v8::Global<v8::Value> {
+    if !is_permission_denial(self) {
+      return self.to_v8_error(scope);
+    }
+    let exception = to_v8_error(scope, self);
+    v8::Global::new(scope, exception)
+  }
 }
 
 impl CoreErrorKind {
@@ -390,6 +405,36 @@ fn js_class_and_message_to_exception<'s, 'i>(
     _ => v8::Exception::error(scope, message),
   }*/
   v8::Exception::type_error(scope, message)
+}
+
+/// Bento patch (PATCHES.md): the class a loader gives a permission denial.
+const NOT_CAPABLE: &str = "NotCapable";
+
+/// Bento patch (PATCHES.md): whether a loader's `error` is a permission denial.
+pub(crate) fn is_permission_denial(error: &dyn JsErrorClass) -> bool {
+  error.get_class() == NOT_CAPABLE
+}
+
+/// Bento patch (PATCHES.md): whether `exception` was built from a permission
+/// denial, as an instance of the error class registered as `NotCapable`.
+pub(crate) fn is_permission_denial_exception(
+  scope: &mut v8::PinScope,
+  exception: v8::Local<v8::Value>,
+) -> bool {
+  let Some(constructors) = JsRealm::exception_state_from_scope(scope)
+    .js_error_constructors
+    .borrow()
+    .clone()
+  else {
+    return false;
+  };
+  let constructors = v8::Local::new(scope, constructors);
+  let class = v8::String::new(scope, NOT_CAPABLE).unwrap();
+  constructors
+    .get(scope, class.into())
+    .and_then(|constructor| v8::Local::<v8::Object>::try_from(constructor).ok())
+    .and_then(|constructor| exception.instance_of(scope, constructor))
+    .unwrap_or(false)
 }
 
 pub fn to_v8_error<'s, 'i>(

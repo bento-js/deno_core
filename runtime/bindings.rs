@@ -1594,6 +1594,12 @@ fn import_meta_resolve(
       let resolved_val = serde_v8::to_v8(scope, resolved.as_str()).unwrap();
       rv.set(resolved_val);
     }
+    // Bento patch (PATCHES.md): a permission denial is built through the
+    // registered JavaScript error builder, as an op's denial is.
+    Err(err) if crate::error::is_permission_denial(&err) => {
+      let exception = crate::error::to_v8_error(scope, &err);
+      scope.throw_exception(exception);
+    }
     Err(err) => {
       // Per the HTML spec, `import.meta.resolve()` throws a `TypeError` when
       // the specifier can't be resolved, whatever the underlying loader error
@@ -1625,7 +1631,11 @@ fn catch_dynamic_import_promise_error<'s, 'i>(
   _rv: v8::ReturnValue,
 ) {
   let arg = args.get(0);
-  if is_instance_of_error(scope, arg) {
+  // Bento patch (PATCHES.md): a permission denial is already the error the
+  // embedder built for it; rebuilding it would drop its properties.
+  if is_instance_of_error(scope, arg)
+    && !crate::error::is_permission_denial_exception(scope, arg)
+  {
     let e: crate::error::NativeJsError =
       serde_v8::from_v8(scope, arg).unwrap_or_default();
     let name = e.name.unwrap_or_else(|| {

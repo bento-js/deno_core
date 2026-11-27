@@ -499,7 +499,8 @@ impl ModuleMap {
             .push(StreamExt::into_future(load));
         }
         Err(err) => {
-          let exception = err.to_v8_error(scope);
+          // Bento patch (PATCHES.md): keep a permission denial's class.
+          let exception = err.to_v8_module_error(scope);
           self.dynamic_import_reject(scope, dyn_import_id, exception);
         }
       }
@@ -537,7 +538,8 @@ impl ModuleMap {
             Err(err) => {
               let exception = match err {
                 ModuleError::Exception(e) => e,
-                ModuleError::Core(e) => e.to_v8_error(scope),
+                // Bento patch (PATCHES.md): keep a permission denial's class.
+                ModuleError::Core(e) => e.to_v8_module_error(scope),
                 ModuleError::Concrete(e) => {
                   CoreErrorKind::Module(e).to_v8_error(scope)
                 }
@@ -550,7 +552,8 @@ impl ModuleMap {
           // A non-javascript error occurred; this could be due to an invalid
           // module specifier, or a problem with the source map, or a failure
           // to fetch the module source code.
-          let exception = err.to_v8_error(scope);
+          // Bento patch (PATCHES.md): keep a permission denial's class.
+          let exception = err.to_v8_module_error(scope);
           self.dynamic_import_reject(scope, dyn_import_id, exception);
         }
         None => {
